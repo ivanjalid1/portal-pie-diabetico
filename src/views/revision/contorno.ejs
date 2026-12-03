@@ -11,7 +11,7 @@
   back: { href: volver, label: 'Revisión de fotos' },
 }) %>
 
-<div class="mask-editor" data-mask-editor data-key="<%= `${m.study.id}-${m.toma}-${m.rep}` %>" data-csrf="<%= csrfToken %>" data-masks-url="<%= urls.masks %>" data-save-url="<%= urls.save %>" data-reset-url="<%= urls.reset %>" data-next="">
+<div class="mask-editor" data-mask-editor data-key="<%= `${m.study.id}-${m.toma}-${m.rep}` %>" data-csrf="<%= csrfToken %>" data-masks-url="<%= urls.masks %>" data-save-url="<%= urls.save %>" data-reset-url="<%= urls.reset %>" data-next="" aria-busy="true">
   <div class="mask-stage card card--flush" data-tv>
     <%- include('../partials/thermo-viewer-core', {
       uid: `tv-contorno-${m.study.id}-${m.toma}-${m.rep}`,
@@ -22,7 +22,7 @@
   </div>
 
   <aside class="mask-panel card" aria-label="Herramientas">
-    <fieldset class="mask-tools">
+    <fieldset class="mask-tools" disabled>
       <legend class="mask-panel__label">Herramienta</legend>
       <label class="mask-tool mask-tool--l"><input type="radio" name="tool" value="1" checked><span><i aria-hidden="true"></i>Pie a la izquierda</span></label>
       <label class="mask-tool mask-tool--r"><input type="radio" name="tool" value="2"><span><i aria-hidden="true"></i>Pie a la derecha</span></label>
@@ -46,8 +46,8 @@
     <div class="mask-panel__group">
       <p class="mask-panel__label">Empezar desde</p>
       <div class="tabs tabs--pill mask-sources" role="group" aria-label="Contorno de partida">
-        <% if (m.corregida) { %><button type="button" class="tabs__item<%= m.base === 'corregida' ? ' is-active' : '' %>" data-source="corregida">Corregido</button><% } %>
-        <% if (m.automatica) { %><button type="button" class="tabs__item<%= m.base === 'automatica' ? ' is-active' : '' %>" data-source="automatica">Automático (U-Net)</button><% } %>
+        <% if (m.corregida) { %><button type="button" class="tabs__item<%= m.base === 'corregida' ? ' is-active' : '' %>" data-source="corregida" disabled>Corregido</button><% } %>
+        <% if (m.automatica) { %><button type="button" class="tabs__item<%= m.base === 'automatica' ? ' is-active' : '' %>" data-source="automatica" disabled>Automático (U-Net)</button><% } %>
       </div>
     </div>
 
@@ -57,9 +57,16 @@
     </dl>
 
     <div class="mask-panel__actions">
-      <button type="button" class="btn btn--primary btn--block" data-save><%- include('../partials/icon', { name: 'check', size: 18 }) %>Guardar contorno</button>
-      <button type="button" class="btn btn--ghost btn--block" data-reset<%= m.corregida ? '' : ' hidden' %>>Volver al contorno automático</button>
-      <p class="small muted mask-status" data-status role="status" aria-live="polite"><%= m.corregidoAt ? `Contorno corregido por ${m.corregidoPor} · ${fmt.dateTime(m.corregidoAt)}` : 'Contorno automático (sin corregir).' %></p>
+      <button type="button" class="btn btn--primary btn--block" data-save disabled><%- include('../partials/icon', { name: 'check', size: 18 }) %>Guardar contorno</button>
+      <button type="button" class="btn btn--ghost btn--block" data-reset disabled<%= m.corregida ? '' : ' hidden' %>>Volver al contorno automático</button>
+      <div class="mask-confirm" data-reset-confirm role="alertdialog" aria-labelledby="mask-confirm-text" hidden>
+        <p id="mask-confirm-text" class="small">Se borra la corrección guardada de esta foto y vuelve el contorno automático<%= m.usada ? ' (y el resultado del estudio se recalcula con él)' : '' %>. ¿Seguro?</p>
+        <div class="mask-confirm__actions">
+          <button type="button" class="btn btn--danger btn--sm" data-reset-yes>Sí, borrar la corrección</button>
+          <button type="button" class="btn btn--ghost btn--sm" data-reset-no>Cancelar</button>
+        </div>
+      </div>
+      <p class="small muted mask-status" data-status data-ready-text="<%= m.corregidoAt ? `Contorno corregido por ${m.corregidoPor} · ${fmt.dateTime(m.corregidoAt)}` : 'Contorno automático (sin corregir).' %>" role="status" aria-live="polite">Cargando contorno…</p>
       <p class="rv-result small" data-result role="status" aria-live="polite" hidden></p>
     </div>
     <p class="small muted">Guardar vuelve a calcular las grillas de esta foto con el contorno nuevo<%= m.usada ? ' y el resultado del estudio' : '' %>. Las temperaturas no cambian. «Pie a la izquierda» es el que aparece a la izquierda de la imagen.</p>

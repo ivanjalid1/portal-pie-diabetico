@@ -42,6 +42,9 @@
   let alpha = 0.35;
   let visible = true;
   let dirty = false;
+  // Hasta que llega la máscara no se puede pintar, cambiar el origen, guardar
+  // ni quitar la corrección: si no, la máscara que llega tarde pisaría los trazos.
+  let loaded = false;
   const undo = [];
 
   const decode = (rle) => {
@@ -170,7 +173,7 @@
   }
 
   function doUndo() {
-    if (!undo.length) return;
+    if (!loaded || !undo.length) return;
     labels = undo.pop();
     undoBtn.disabled = !undo.length;
     markDirty();
@@ -329,7 +332,7 @@
       syncMode();
       return;
     }
-    if (ev.button !== 0) return;
+    if (ev.button !== 0 || !loaded) return;
     beforeStroke = { dirty, text: status.textContent, tone: status.dataset.tone };
     pushUndo();
     painting = true;
@@ -413,7 +416,7 @@
   $$('[data-source]').forEach((b) =>
     b.addEventListener('click', () => {
       const s = b.dataset.source;
-      if (!sources[s]) return;
+      if (!loaded || !sources[s]) return;
       pushUndo();
       labels = decode(sources[s]);
       origen = s;
@@ -471,6 +474,7 @@
 
   /* ---------- Guardado ---------- */
   async function save(goNext) {
+    if (!loaded) return;
     const btns = $$('[data-save], [data-save-next]');
     btns.forEach((b) => (b.disabled = true));
     setStatus('Guardando…');
@@ -505,23 +509,44 @@
   const nextBtn = $('[data-save-next]');
   if (nextBtn) nextBtn.addEventListener('click', () => save(true));
   const resetBtn = $('[data-reset]');
-  if (resetBtn && resetUrl) {
-    resetBtn.addEventListener('click', async () => {
-      if (!window.confirm('¿Volver al contorno automático? Se borra la corrección guardada.')) return;
-      resetBtn.disabled = true;
-      setStatus('Quitando la corrección…');
-      try {
-        const res = await fetch(resetUrl, {
-          method: 'POST',
-          headers: { Accept: 'application/json', 'X-CSRF-Token': csrf },
-        });
-        if (!res.ok) throw new Error('No se pudo quitar la corrección.');
-        dirty = false;
-        window.location.reload();
-      } catch (err) {
-        setStatus(err.message, 'danger');
-        resetBtn.disabled = false;
+  const confirmBox = $('[data-reset-confirm]');
+  async function doReset() {
+    resetBtn.disabled = true;
+    setStatus('Quitando la corrección…');
+    try {
+      const res = await fetch(resetUrl, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'X-CSRF-Token': csrf },
+      });
+      if (!res.ok) throw new Error('No se pudo quitar la corrección.');
+      dirty = false;
+      window.location.reload();
+    } catch (err) {
+      setStatus(err.message, 'danger');
+      resetBtn.disabled = false;
+    }
+  }
+  // Quitar la corrección la borra: se pide confirmación dentro de la página.
+  function askReset(open) {
+    if (!confirmBox) return;
+    confirmBox.hidden = !open;
+    resetBtn.hidden = open;
+    if (open) $('[data-reset-no]').focus();
+    else resetBtn.focus();
+  }
+  if (resetBtn && resetUrl && confirmBox) {
+    resetBtn.addEventListener('click', () => loaded && askReset(true));
+    $('[data-reset-no]').addEventListener('click', () => askReset(false));
+    confirmBox.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        ev.stopPropagation();
+        askReset(false);
       }
+    });
+    $('[data-reset-yes]').addEventListener('click', () => {
+      confirmBox.hidden = true;
+      resetBtn.hidden = false;
+      doReset();
     });
   }
   window.addEventListener('beforeunload', (ev) => {
@@ -529,13 +554,30 @@
   });
 
   /* ---------- Carga ---------- */
+  function setLoading(on) {
+    root.setAttribute('aria-busy', String(on));
+    const tools = $('.mask-tools');
+    if (tools) tools.disabled = on;
+    $$('[data-source], [data-save], [data-save-next], [data-reset]').forEach((b) => (b.disabled = on));
+  }
+  const readyText = status.dataset.readyText ?? status.textContent;
+  const readyTone = status.dataset.tone || '';
+  setLoading(true);
+  setStatus('Cargando contorno…');
   fetch(masksUrl, { headers: { Accept: 'application/json' } })
-    .then((r) => r.json())
+    .then((r) => {
+      if (!r.ok) throw new Error(String(r.status));
+      return r.json();
+    })
     .then((m) => {
       sources = { corregida: m.corregida, unet: m.unet, clasica: m.clasica, automatica: m.automatica };
       origen = m.base;
-      if (sources[m.base]) labels = decode(sources[m.base]);
+      // Nunca se pisan trazos: sólo se usa la máscara si nada cambió todavía.
+      if (sources[m.base] && !dirty && !undo.length) labels = decode(sources[m.base]);
+      loaded = true;
+      setLoading(false);
+      setStatus(readyText, readyTone);
       draw();
     })
-    .catch(() => setStatus('No se pudo cargar la máscara.', 'danger'));
+    .catch(() => setStatus('No se pudo cargar el contorno. Recargá la página para intentar de nuevo.', 'danger'));
 })();

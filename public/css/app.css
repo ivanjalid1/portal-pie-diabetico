@@ -9205,6 +9205,55 @@ html.mask-full-open {
   text-align: center;
 }
 
+/* Mientras carga el contorno no se puede pintar (ver mask-editor.js). */
+.mask-editor[aria-busy='true'] .mask-cursor {
+  display: none;
+}
+
+.mask-editor[aria-busy='true'] [data-overlay] {
+  cursor: progress;
+}
+
+.mask-tools:disabled .mask-tool span {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mask-confirm {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-sm, 8px);
+  background: var(--danger-soft);
+}
+
+.mask-confirm[hidden] {
+  display: none;
+}
+
+.mask-confirm p {
+  margin: 0;
+  color: var(--text);
+}
+
+.mask-confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.btn--danger {
+  --btn-bg: var(--danger);
+  --btn-fg: #fff;
+}
+
+.btn--danger:hover {
+  --btn-bg: var(--danger);
+  color: #fff;
+  filter: brightness(0.92);
+}
+
 /* =========================================================================
    Pronóstico por zona (resultado del estudio)
    ========================================================================= */

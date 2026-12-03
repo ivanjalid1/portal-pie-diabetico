@@ -304,6 +304,28 @@ describe('SEED=real (datos locales precalculados)', () => {
     expect((await repos.analyses.findByStudyId(s4.id)).puntual.tomas[0].calidadFotos.baja).toBe(true);
   });
 
+  it('el editor de contorno abre «cargando»: herramientas y Guardar deshabilitados hasta que llega el contorno', async () => {
+    const { app, container } = makeApp({ SEED: 'real', REAL_DATA_DIR: tmp });
+    await container.ready;
+    const nv = await container.repos.patients.findByCodigo('P.HC904');
+    const [s4] = await container.repos.studies.listByPatient(nv.id);
+    const agent = await loginAs(app, 'medico@demo.com');
+    const res = await agent.get(`/revision/estudios/${s4.id}/tomas/1/fotos/1/contorno`);
+    expect(res.status).toBe(200);
+    const html = res.text;
+    // Hasta que mask-editor.js recibe la máscara, no se puede pintar ni guardar
+    // (si no, la máscara que llega tarde pisa los trazos).
+    expect(html).toMatch(/data-mask-editor[^>]*aria-busy="true"/);
+    expect(html).toContain('Cargando contorno…');
+    expect(html).toMatch(/<fieldset class="mask-tools"[^>]*disabled/);
+    expect(html).toMatch(/data-save disabled/);
+    expect(html).toMatch(/data-undo disabled/);
+    // «Volver al contorno automático» pide confirmación en la página (no window.confirm).
+    expect(html).toMatch(/data-reset-confirm[^>]*hidden/);
+    expect(html).toContain('data-reset-yes');
+    expect(html).toContain('data-reset-no');
+  });
+
   it('corregir el contorno de la foto usada vuelve a analizar la toma; quitarlo vuelve al automático', async () => {
     const { MaskCorrectionService } = require('../../src/services/MaskCorrectionService');
     const { decodeIs2 } = require('../../src/imaging/is2');

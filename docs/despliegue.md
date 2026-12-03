@@ -124,6 +124,7 @@ Cuando se suben archivos **IS2**, la estrategia por defecto `puntual-v1` los ana
 - Nunca exponer `SUPABASE_SERVICE_ROLE_KEY` al navegador ni subir `.env` al repositorio (está en `.gitignore`).
 - Rotar `SESSION_SECRET` invalida todas las sesiones.
 - Con datos reales: `SHOW_DEMO_ACCOUNTS=false`, eliminar los usuarios demo (Authentication → Users en el panel de Supabase; las fichas asociadas deben borrarse antes por la restricción de clave foránea del médico) y definir las políticas de retención.
+- **Pruebas de humo en producción** (Playwright u otras): por defecto son de sólo lectura. **Nunca** modifican registros existentes de revisión de fotos ni de contornos corregidos: no pulsan «Guardar», «Volver al contorno automático», aprobar/rechazar ni cambiar de foto sobre una toma que ya tiene revisión o corrección. Si una prueba necesita escribir, usa sólo una toma confirmada antes (en la misma prueba) sin revisión y sin contorno corregido, y al terminar la deja como estaba (quita la corrección y la revisión que creó). Ante la duda, se prueba en local (`DATA_DRIVER=memory`).
 
 ## 8. Datos reales en producción
 

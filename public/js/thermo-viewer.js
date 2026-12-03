@@ -88,15 +88,18 @@
       palette: 'alto_contraste',
       sat: 'estandar',
       alarm: { mode: 'none', a: null, b: null },
-      // Escala fija de la cámara (24–35 °C) por defecto, como las miniaturas;
-      // la herramienta de máscaras sigue con la escala automática.
+      // Escala fija de la cámara (24–35 °C) por defecto, como las miniaturas.
+      // El editor de contorno la usa siempre (no tiene barra de nivel y rango).
       lo: FIXED.lo,
       hi: FIXED.hi,
-      auto: mask,
+      auto: false,
       blend: Number($('[data-tv-blend]').value),
       pip: !mask,
       // crop: encuadre de los pies; straight: giro sugerido para enderezar (sólo vista).
       view: { zoom: 1, rot: 0, px: 0, py: 0, crop: !mask, straight: false },
+      // Editor de contorno: vista que fija public/js/mask-editor.js (evento
+      // «tv:vista»): { s, ox, oy } en px CSS por píxel de la máscara w × h.
+      ext: null,
       spot: null,
       hover: null,
       box: null,
@@ -211,6 +214,8 @@
         else sctx.drawImage(st.photo, f.x, f.y, f.w, f.h, 0, 0, FUSION.W, FUSION.H);
       } else sctx.drawImage(grayC, 0, 0, FUSION.W, FUSION.H);
       const r = irRect();
+      // En el editor de contorno la térmica va sin suavizar: con zoom se ven sus píxeles.
+      if (mask) sctx.imageSmoothingEnabled = false;
       sctx.drawImage(irC, r.x, r.y, r.w, r.h);
     }
 
@@ -230,6 +235,16 @@
     function viewMatrix() {
       const DW = canvas.width;
       const DH = canvas.height;
+      if (mask && st.ext) {
+        // Misma vista que la capa de la máscara (escena 640 × 480 = máscara w × h).
+        const k = canvas.clientWidth ? DW / canvas.clientWidth : dpr;
+        const e = st.ext;
+        return new DOMMatrix()
+          .scale(k)
+          .translate(e.ox, e.oy)
+          .scale(e.s)
+          .scale(e.w / FUSION.W, e.h / FUSION.H);
+      }
       const rot = ((st.view.rot % 4) + 4) % 4;
       const ang = rot * 90 + straightAngle();
       const v = viewRect();
@@ -307,7 +322,8 @@
       if (!st.T) return;
       const m = viewMatrix();
       ctx.setTransform(m);
-      ctx.imageSmoothingEnabled = true;
+      // Editor de contorno: con zoom (≥ 4 px de pantalla por píxel térmico), píxeles nítidos.
+      ctx.imageSmoothingEnabled = !(mask && m.a >= 2);
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(scene, 0, 0);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -425,6 +441,7 @@
     const track = $('[data-tv-span-track]');
     const pos = (t) => clamp(((t - SCALE.min) / (SCALE.max - SCALE.min)) * 100, 0, 100);
     function updateSpan() {
+      if (!track) return;
       const lut = LUTS[st.palette];
       const a = pos(st.lo);
       const b = pos(st.hi);
@@ -546,10 +563,12 @@
     );
     const fixedBtn = $('[data-tv-fixed]');
     if (fixedBtn) fixedBtn.addEventListener('click', () => setRange(FIXED.lo, FIXED.hi));
-    $('[data-tv-auto]').addEventListener('change', (ev) => {
-      if (ev.target.checked) autoRange();
-      else st.auto = false;
-    });
+    const autoIn = $('[data-tv-auto]');
+    if (autoIn)
+      autoIn.addEventListener('change', (ev) => {
+        if (ev.target.checked) autoRange();
+        else st.auto = false;
+      });
 
     /* ---------- Alarma de color ---------- */
 
@@ -1061,6 +1080,11 @@
       load(r);
       return true;
     }
+    if (mask)
+      root.addEventListener('tv:vista', (ev) => {
+        st.ext = ev.detail;
+        invalidate(VIEW);
+      });
     root.addEventListener('tv:mostrar', (ev) => show(Number(ev.detail?.toma), Number(ev.detail?.rep)));
     const rep0 = Number(root.dataset.tvRepInicial);
     if (!(rep0 && show(st.toma, rep0))) load(fillReps());

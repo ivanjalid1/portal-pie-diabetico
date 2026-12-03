@@ -7,8 +7,10 @@
   //   uid        prefijo único de ids
   //   sources    [{ toma, calidadBaja, reps: [{ rep, calidad, mejor, noValido, termica, foto, info,
   //                avisos, alineacion, encuadre, giro }] }]
-  //   mascara    (opcional) modo herramienta de máscaras: canvas de la máscara
-  //              encima, sin zoom/giro/PIP ni caja de análisis.
+  //   mascara    (opcional) modo editor de contorno: canvas de la máscara
+  //              encima, con su propio zoom/desplazamiento (public/js/mask-editor.js),
+  //              escala fija de la cámara (24–35 °C) y sin barra de nivel y rango,
+  //              giro, PIP ni caja de análisis.
   //   fallbackInfo (opcional) datos de adquisición del estudio para «Información».
   const M = typeof mascara !== 'undefined' && mascara;
   const FI = typeof fallbackInfo !== 'undefined' ? fallbackInfo : null;
@@ -24,6 +26,9 @@
     right: '<path d="m9 18 6-6-6-6"/>',
     center: '<circle cx="12" cy="12" r="3"/>',
     box: '<rect x="4" y="4" width="16" height="16" rx="1.5" stroke-dasharray="3 2.5"/>',
+    fit: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
+    hand: '<path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>',
+    expand: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/>',
   };
 %>
 <script type="application/json" data-tv-luts><%- JSON.stringify(thermal.VIEWER_LUTS) %></script>
@@ -116,6 +121,7 @@
     </div>
   </div>
 
+  <% if (!M) { %>
   <!-- Nivel y rango (−30 a 90 °C) -->
   <div class="tv-span" data-tv-span>
     <span class="tv-span__end num">90 °C</span>
@@ -133,9 +139,10 @@
       </div>
     </div>
     <span class="tv-span__end num">−30 °C</span>
-    <label class="tv-check"><input type="checkbox" data-tv-auto<%= M ? ' checked' : '' %>><span>Escala automática</span></label>
+    <label class="tv-check"><input type="checkbox" data-tv-auto><span>Escala automática</span></label>
     <button type="button" class="btn btn--ghost btn--sm tv-span__fixed" data-tv-fixed title="Escala fija de la cámara">24–35 °C</button>
   </div>
+  <% } %>
 
   <!-- Imagen -->
   <div class="tv-main">
@@ -143,7 +150,7 @@
       <div class="tv-canvas<%= M ? ' mask-stage__canvas' : '' %>" data-tv-stage<%= M ? ' data-stage' : '' %>>
         <canvas class="tv-canvas__img" data-tv-canvas role="img" aria-label="Termograma: fusión de foto e infrarrojo"></canvas>
         <% if (M) { %>
-        <canvas width="320" height="240" data-overlay aria-label="Máscara editable: arrastrá para pintar o borrar"></canvas>
+        <canvas class="mask-overlay" data-overlay data-w="320" data-h="240" aria-label="Máscara editable: arrastrá para pintar o borrar; rueda para acercar"></canvas>
         <span class="mask-cursor" data-cursor aria-hidden="true"></span>
         <% } %>
         <p class="tv-canvas__status" data-tv-status role="status" aria-live="polite">Cargando termograma…</p>
@@ -158,7 +165,20 @@
         <span class="tv-cbar__unit">°C</span>
       </div>
     </div>
-    <% if (!M) { %>
+    <% if (M) { %>
+    <div class="tv-toolbar mask-zoom" role="toolbar" aria-label="Zoom del contorno">
+      <div class="tv-toolbar__group">
+        <button type="button" class="tv-icon-btn" data-mz="out" aria-label="Alejar" title="Alejar (−)"><%- svg(I.zoomOut) %></button>
+        <output class="mask-zoom__val num" data-mz-val aria-label="Zoom">100 %</output>
+        <button type="button" class="tv-icon-btn" data-mz="in" aria-label="Acercar" title="Acercar (+)"><%- svg(I.zoomIn) %></button>
+        <button type="button" class="btn btn--ghost btn--sm" data-mz="fit" title="Ver la imagen entera (0)"><%- svg(I.fit) %>Ajustar</button>
+      </div>
+      <div class="tv-toolbar__group">
+        <button type="button" class="btn btn--ghost btn--sm" data-mz="hand" aria-pressed="false" title="Mover la imagen (o mantené Espacio, o arrastrá con el botón derecho)"><%- svg(I.hand) %>Mover</button>
+        <button type="button" class="btn btn--ghost btn--sm" data-mz="full" aria-pressed="false" title="Editor a pantalla completa (Esc para salir)"><%- svg(I.expand) %><span data-mz-full-label>Ampliar</span></button>
+      </div>
+    </div>
+    <% } else { %>
     <div class="tv-toolbar" role="toolbar" aria-label="Vista de la imagen">
       <div class="tv-toolbar__group">
         <button type="button" class="tv-icon-btn" data-tv-zoom="-1" aria-label="Alejar"><%- svg(I.zoomOut) %></button>

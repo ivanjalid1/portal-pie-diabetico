@@ -8935,8 +8935,58 @@ body.has-savebar {
 }
 
 .mask-stage__canvas canvas {
-  image-rendering: pixelated;
   cursor: none;
+}
+
+/* Editor de contorno: modo mover (Espacio, «Mover», botón derecho) */
+.mask-stage__canvas.is-pan canvas {
+  cursor: grab;
+}
+
+.mask-stage__canvas.is-panning canvas {
+  cursor: grabbing;
+}
+
+.mask-zoom__val {
+  min-width: 4.2em;
+  color: var(--muted);
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.mask-zoom .btn svg {
+  margin-right: 4px;
+}
+
+.mask-zoom .btn[aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--primary-soft, var(--surface-3));
+  color: var(--primary);
+}
+
+/* «Ampliar»: el editor ocupa toda la ventana */
+html.mask-full-open {
+  overflow: hidden;
+}
+
+.mask-editor.is-full {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 12px;
+  padding: 12px;
+  overflow: auto;
+  background: var(--bg);
+}
+
+.mask-editor.is-full .mask-stage__canvas {
+  height: calc(100dvh - 190px);
+  max-height: none;
+}
+
+.mask-editor.is-full .mask-panel {
+  top: 0;
 }
 
 .mask-cursor {
@@ -9141,6 +9191,12 @@ body.has-savebar {
   }
   .mask-panel {
     position: static;
+  }
+  .mask-editor.is-full {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mask-editor.is-full .mask-stage__canvas {
+    height: calc(100dvh - 150px);
   }
 }
 
@@ -10242,21 +10298,30 @@ body.has-savebar {
   white-space: nowrap;
 }
 
-/* Herramienta de máscaras: nivel/rango + imagen arriba, panel debajo */
+/* Editor de contorno: imagen grande (sin barra de nivel y rango), panel debajo */
 .mask-stage[data-tv] {
   padding: 12px;
 }
 
-.tv--mask {
-  grid-template-columns: 96px minmax(0, 1fr);
+.tv.tv--mask {
+  grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
-    'span main'
-    'side side';
+    'main'
+    'side';
+}
+
+.tv--mask .mask-stage__canvas,
+.tv--mask .mask-stage__canvas canvas {
+  touch-action: none;
+}
+
+.tv--mask .mask-stage__canvas {
+  aspect-ratio: auto;
+  height: clamp(340px, calc(100dvh - 230px), 900px);
 }
 
 @media (max-width: 1180px) {
-  .tv,
-  .tv--mask {
+  .tv {
     grid-template-columns: 104px minmax(0, 1fr);
     grid-template-areas:
       'main main'
@@ -10265,10 +10330,17 @@ body.has-savebar {
 }
 
 @media (max-width: 560px) {
-  .tv,
-  .tv--mask {
+  .tv {
     grid-template-columns: 84px minmax(0, 1fr);
     gap: 14px 12px;
+  }
+
+  .tv.tv--mask {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tv--mask .mask-stage__canvas {
+    height: clamp(300px, 62dvh, 560px);
   }
 
   .tv-span__body {

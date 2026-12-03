@@ -1,8 +1,14 @@
-/* Corrección de máscaras: pincel por pie, goma, deshacer, opacidad y guardado.
-   Sirve a la herramienta local (/mascaras) y a «Corregir contorno» de
-   «Revisión de fotos» (rutas en data-masks-url, data-save-url y data-reset-url). La máscara es una matriz de etiquetas 320 × 240
-   (0 fondo, 1 pie a la izquierda de la imagen, 2 a la derecha) que viaja
-   comprimida en RLE «valor:cantidad,…». */
+/* Corrección de máscaras: pincel por pie, goma, deshacer, opacidad, zoom,
+   desplazamiento y guardado. Sirve a la herramienta local (/mascaras) y a
+   «Corregir contorno» de «Revisión de fotos» (rutas en data-masks-url,
+   data-save-url y data-reset-url). La máscara es una matriz de etiquetas
+   320 × 240 (0 fondo, 1 pie a la izquierda de la imagen, 2 a la derecha) que
+   viaja comprimida en RLE «valor:cantidad,…».
+   Zoom: rueda (alrededor del cursor), botones +/−/Ajustar, teclas + − 0 y
+   pellizco. Desplazar: Espacio + arrastrar, botón derecho o central, la
+   herramienta «Mover» o dos dedos. La cuenta de vista está en
+   public/js/mask-view.js; la imagen térmica de abajo la dibuja el visor
+   (public/js/thermo-viewer.js) con la misma vista (evento «tv:vista»). */
 (function () {
   'use strict';
   const root = document.querySelector('[data-mask-editor]');
@@ -14,10 +20,13 @@
   const masksUrl = root.dataset.masksUrl || `/mascaras/${key}/mascaras.json`;
   const saveUrl = root.dataset.saveUrl || `/mascaras/${key}`;
   const resetUrl = root.dataset.resetUrl || null;
+  const MV = window.MaskView;
   const canvas = $('[data-overlay]');
   const ctx = canvas.getContext('2d');
-  const W = canvas.width;
-  const H = canvas.height;
+  const W = Number(canvas.dataset.w) || 320;
+  const H = Number(canvas.dataset.h) || 240;
+  const stage = $('[data-stage]');
+  const tvRoot = canvas.closest('[data-tv]');
   const cursor = $('[data-cursor]');
   const status = $('[data-status]');
   const undoBtn = $('[data-undo]');
@@ -61,42 +70,87 @@
     return out.join(',');
   };
 
-  const img = ctx.createImageData(W, H);
-  function draw() {
+  /* ---------- Dibujo (capa de la máscara, al tamaño de pantalla) ---------- */
+  // Relleno translúcido en una capa W × H (sin suavizar al ampliar) y el borde
+  // de cada pie como líneas finas sobre los límites de los píxeles.
+  const fillC = document.createElement('canvas');
+  fillC.width = W;
+  fillC.height = H;
+  const fillCtx = fillC.getContext('2d');
+  const img = fillCtx.createImageData(W, H);
+  let view = { s: 1, ox: 0, oy: 0 };
+  let fitView = view;
+  let vw = 1;
+  let vh = 1;
+  let k = 1; // px de lienzo por px CSS
+  let labelsChanged = true;
+  let edges = null;
+  let frame = 0;
+
+  function rebuild() {
     const d = img.data;
     const fill = Math.round(alpha * 255);
-    for (let y = 0; y < H; y += 1) {
-      for (let x = 0; x < W; x += 1) {
-        const i = y * W + x;
-        const v = labels[i];
-        const o = i * 4;
-        if (!v || !visible) {
-          d[o + 3] = 0;
-          continue;
-        }
-        const edge =
-          x === 0 ||
-          y === 0 ||
-          x === W - 1 ||
-          y === H - 1 ||
-          labels[i - 1] !== v ||
-          labels[i + 1] !== v ||
-          labels[i - W] !== v ||
-          labels[i + W] !== v;
-        const c = COLORS[v];
-        d[o] = c[0];
-        d[o + 1] = c[1];
-        d[o + 2] = c[2];
-        d[o + 3] = edge ? 255 : fill;
+    for (let i = 0, o = 0; i < labels.length; i += 1, o += 4) {
+      const c = COLORS[labels[i]];
+      if (!c) {
+        d[o + 3] = 0;
+        continue;
       }
+      d[o] = c[0];
+      d[o + 1] = c[1];
+      d[o + 2] = c[2];
+      d[o + 3] = fill;
     }
-    ctx.putImageData(img, 0, 0);
-    for (const k of [1, 2]) {
-      let n = 0;
-      for (const v of labels) if (v === k) n += 1;
-      const el = $(`[data-count="${k}"]`);
-      if (el) el.textContent = `${n.toLocaleString('es-AR')} px`;
+    fillCtx.putImageData(img, 0, 0);
+    edges = MV.outline(labels, W, H);
+    for (const n of [1, 2]) {
+      let c = 0;
+      for (const v of labels) if (v === n) c += 1;
+      const el = $(`[data-count="${n}"]`);
+      if (el) el.textContent = `${c.toLocaleString('es-AR')} px`;
     }
+  }
+
+  function render() {
+    frame = 0;
+    if (labelsChanged) {
+      rebuild();
+      labelsChanged = false;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!visible) return;
+    const sc = view.s * k;
+    ctx.setTransform(sc, 0, 0, sc, view.ox * k, view.oy * k);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(fillC, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // Sólo los segmentos visibles; el ancho de línea queda en px de pantalla.
+    const x0 = -view.ox / view.s - 1;
+    const y0 = -view.oy / view.s - 1;
+    const x1 = x0 + vw / view.s + 2;
+    const y1 = y0 + vh / view.s + 2;
+    ctx.lineCap = 'square';
+    for (const n of [1, 2]) {
+      ctx.beginPath();
+      for (const [ax, ay, bx, by] of edges[n]) {
+        if (bx < x0 || ax > x1 || by < y0 || ay > y1) continue;
+        ctx.moveTo((view.ox + ax * view.s) * k, (view.oy + ay * view.s) * k);
+        ctx.lineTo((view.ox + bx * view.s) * k, (view.oy + by * view.s) * k);
+      }
+      ctx.lineWidth = 3 * k;
+      ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+      ctx.stroke();
+      ctx.lineWidth = 1.5 * k;
+      ctx.strokeStyle = `rgb(${COLORS[n].join(',')})`;
+      ctx.stroke();
+    }
+  }
+
+  /** Redibuja en el próximo cuadro; changed = cambiaron las etiquetas u opacidad. */
+  function draw(changed = true) {
+    if (changed) labelsChanged = true;
+    if (!frame) frame = requestAnimationFrame(render);
   }
 
   function setStatus(text, tone) {
@@ -123,11 +177,95 @@
     draw();
   }
 
+  /* ---------- Vista: zoom y desplazamiento ---------- */
+  const zoomOut = $('[data-mz-val]');
+  const handBtn = $('[data-mz="hand"]');
+  function applyView(v) {
+    view = MV.clampView(v, vw, vh, W, H);
+    if (zoomOut) zoomOut.textContent = `${Math.round((view.s / fitView.s) * 100)} %`;
+    if (tvRoot) tvRoot.dispatchEvent(new CustomEvent('tv:vista', { detail: { ...view, w: W, h: H } }));
+    stage.classList.toggle('is-zoomed', view.s > fitView.s * 1.001);
+    draw(false);
+  }
+  function resize() {
+    const r = stage.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const prevFit = fitView;
+    const ratio = view.s / prevFit.s;
+    const center = MV.toImage(view, vw / 2, vh / 2);
+    vw = r.width;
+    vh = r.height;
+    canvas.width = Math.max(1, Math.round(vw * dpr));
+    canvas.height = Math.max(1, Math.round(vh * dpr));
+    k = canvas.width / vw;
+    fitView = MV.fit(vw, vh, W, H);
+    if (!Number.isFinite(ratio) || ratio <= 1.001) applyView(fitView);
+    else {
+      const s = fitView.s * ratio;
+      applyView({ s, ox: vw / 2 - center.x * s, oy: vh / 2 - center.y * s });
+    }
+  }
+  const limits = () => MV.limits(fitView);
+  const zoomBy = (f, sx = vw / 2, sy = vh / 2) => applyView(MV.zoomAt(view, f, sx, sy, limits()));
+  const fitAll = () => applyView(fitView);
+  new ResizeObserver(resize).observe(stage);
+  // Pantalla completa (dentro de la página): más lugar para el lienzo.
+  const fullBtn = $('[data-mz="full"]');
+  function setFull(on) {
+    root.classList.toggle('is-full', on);
+    document.documentElement.classList.toggle('mask-full-open', on);
+    if (fullBtn) {
+      fullBtn.setAttribute('aria-pressed', String(on));
+      const l = fullBtn.querySelector('[data-mz-full-label]');
+      if (l) l.textContent = on ? 'Salir' : 'Ampliar';
+    }
+  }
+  $$('[data-mz]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const a = b.dataset.mz;
+      if (a === 'in') zoomBy(1.5);
+      else if (a === 'out') zoomBy(1 / 1.5);
+      else if (a === 'fit') fitAll();
+      else if (a === 'hand') setHand(!handTool);
+      else if (a === 'full') setFull(!root.classList.contains('is-full'));
+    }),
+  );
+  canvas.addEventListener(
+    'wheel',
+    (ev) => {
+      ev.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      const unit = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? vh : 1;
+      const dy = Math.max(-200, Math.min(200, ev.deltaY * unit));
+      zoomBy(Math.exp(-dy * 0.0025), ev.clientX - r.left, ev.clientY - r.top);
+      moveCursor(ev);
+    },
+    { passive: false },
+  );
+  canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
+
   /* ---------- Pintado ---------- */
-  const scale = () => canvas.getBoundingClientRect().width / W;
-  function toImage(ev) {
+  let handTool = false;
+  let spaceDown = false;
+  function setHand(on) {
+    handTool = on;
+    if (handBtn) handBtn.setAttribute('aria-pressed', String(on));
+    syncMode();
+  }
+  function syncMode() {
+    const pan = handTool || spaceDown;
+    stage.classList.toggle('is-pan', pan);
+    stage.classList.toggle('is-panning', Boolean(panning));
+    if (pan) cursor.classList.remove('is-visible');
+  }
+  const local = (ev) => {
     const r = canvas.getBoundingClientRect();
-    return { x: ((ev.clientX - r.left) / r.width) * W, y: ((ev.clientY - r.top) / r.height) * H };
+    return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+  };
+  function toImage(ev) {
+    const p = local(ev);
+    return MV.toImage(view, p.x, p.y);
   }
   function stamp(cx, cy) {
     const r = size / 2;
@@ -143,21 +281,56 @@
   }
   let painting = false;
   let last = null;
+  let panning = null;
+  let pinching = null;
+  const pointers = new Map();
   function line(a, b) {
     const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / Math.max(0.5, size / 4)));
     for (let s = 0; s <= steps; s += 1) stamp(a.x + ((b.x - a.x) * s) / steps, a.y + ((b.y - a.y) * s) / steps);
   }
+  // El círculo del pincel sigue el tamaño en píxeles de la máscara a cualquier zoom.
   function moveCursor(ev) {
-    const r = canvas.getBoundingClientRect();
-    const d = size * scale();
+    const p = local(ev);
+    const d = Math.max(4, size * view.s);
     cursor.style.width = `${d}px`;
     cursor.style.height = `${d}px`;
-    cursor.style.transform = `translate(${ev.clientX - r.left - d / 2}px, ${ev.clientY - r.top - d / 2}px)`;
+    cursor.style.transform = `translate(${p.x - d / 2}px, ${p.y - d / 2}px)`;
     cursor.dataset.tool = String(tool);
   }
+  // Trazo descartado (empezó un pellizco): todo queda como antes del trazo.
+  let beforeStroke = null;
+  function cancelStroke() {
+    if (!painting) return;
+    painting = false;
+    last = null;
+    if (undo.length) labels = undo.pop();
+    undoBtn.disabled = !undo.length;
+    if (beforeStroke && !beforeStroke.dirty) {
+      dirty = false;
+      setStatus(beforeStroke.text, beforeStroke.tone);
+    }
+    draw();
+  }
   canvas.addEventListener('pointerdown', (ev) => {
-    if (ev.button !== 0) return;
+    pointers.set(ev.pointerId, local(ev));
     canvas.setPointerCapture(ev.pointerId);
+    if (pointers.size === 2) {
+      // Dos dedos: pellizco y desplazamiento; se descarta el trazo recién empezado.
+      cancelStroke();
+      panning = null;
+      pinching = { v0: view, start: [...pointers.values()] };
+      cursor.classList.remove('is-visible');
+      return;
+    }
+    if (pointers.size > 2) return;
+    if (ev.button === 1 || ev.button === 2 || handTool || spaceDown) {
+      ev.preventDefault();
+      panning = { x: ev.clientX, y: ev.clientY, v0: view };
+      syncMode();
+      return;
+    }
+    if (ev.button !== 0) return;
+    beforeStroke = { dirty, text: status.textContent, tone: status.dataset.tone };
     pushUndo();
     painting = true;
     last = toImage(ev);
@@ -166,6 +339,17 @@
     draw();
   });
   canvas.addEventListener('pointermove', (ev) => {
+    if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, local(ev));
+    if (pinching && pointers.size >= 2) {
+      applyView(MV.pinch(pinching.v0, pinching.start, [...pointers.values()].slice(0, 2), limits()));
+      return;
+    }
+    if (panning) {
+      const v0 = panning.v0;
+      applyView({ s: v0.s, ox: v0.ox + ev.clientX - panning.x, oy: v0.oy + ev.clientY - panning.y });
+      return;
+    }
+    if (!(handTool || spaceDown) && ev.pointerType !== 'touch') cursor.classList.add('is-visible');
     moveCursor(ev);
     if (!painting) return;
     const p = toImage(ev);
@@ -173,13 +357,28 @@
     last = p;
     draw();
   });
-  const stop = () => {
+  const stop = (ev) => {
+    pointers.delete(ev.pointerId);
+    if (pinching) {
+      if (pointers.size < 2) pinching = null;
+      if (pointers.size === 1) {
+        // Queda un dedo: sigue desplazando, no pinta.
+        const [p] = [...pointers.values()];
+        const r = canvas.getBoundingClientRect();
+        panning = { x: p.x + r.left, y: p.y + r.top, v0: view };
+      }
+      return;
+    }
+    if (!pointers.size) panning = null;
     painting = false;
     last = null;
+    syncMode();
   };
   canvas.addEventListener('pointerup', stop);
   canvas.addEventListener('pointercancel', stop);
-  canvas.addEventListener('pointerenter', () => cursor.classList.add('is-visible'));
+  canvas.addEventListener('pointerenter', (ev) => {
+    if (!(handTool || spaceDown) && ev.pointerType !== 'touch') cursor.classList.add('is-visible');
+  });
   canvas.addEventListener('pointerleave', () => cursor.classList.remove('is-visible'));
 
   /* ---------- Controles ---------- */
@@ -206,7 +405,7 @@
     visible = !visible;
     toggleBtn.lastChild.textContent = visible ? 'Ocultar' : 'Mostrar';
     toggleBtn.setAttribute('aria-pressed', String(!visible));
-    draw();
+    draw(false);
   };
   toggleBtn.addEventListener('click', toggle);
   undoBtn.addEventListener('click', doUndo);
@@ -224,13 +423,43 @@
     }),
   );
 
+  document.addEventListener('keyup', (ev) => {
+    if (ev.code === 'Space' && spaceDown) {
+      spaceDown = false;
+      syncMode();
+    }
+  });
+  window.addEventListener('blur', () => {
+    spaceDown = false;
+    syncMode();
+  });
   document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && root.classList.contains('is-full')) {
+      setFull(false);
+      return;
+    }
     if (ev.target.closest('input, textarea, select') && ev.target.type !== 'range' && ev.target.type !== 'radio')
       return;
-    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
+    if (ev.code === 'Space' && !ev.target.closest('button, a, input')) {
+      // Espacio + arrastrar: mover la imagen (sin desplazar la página).
       ev.preventDefault();
-      doUndo();
-    } else if (ev.key === '1' || ev.key === '2') setTool(ev.key);
+      if (!spaceDown) {
+        spaceDown = true;
+        syncMode();
+      }
+      return;
+    }
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
+        ev.preventDefault();
+        doUndo();
+      }
+      return;
+    }
+    if (ev.key === '+' || ev.key === '=') zoomBy(1.5);
+    else if (ev.key === '-' || ev.key === '_') zoomBy(1 / 1.5);
+    else if (ev.key === '0') fitAll();
+    else if (ev.key === '1' || ev.key === '2') setTool(ev.key);
     else if (ev.key.toLowerCase() === 'e') setTool(0);
     else if (ev.key === '[') setSize(size - 1);
     else if (ev.key === ']') setSize(size + 1);
